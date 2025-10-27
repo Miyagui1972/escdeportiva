@@ -1,0 +1,17 @@
+# 1. Instalar dependencias
+npm install
+
+# 2. Configurar variables de entorno
+cp .env.example .env.local
+# Editar .env.local con tus credenciales
+
+# 3. Configurar base de datos
+npx prisma generate
+npx prisma migrate dev --name init
+
+# 4. Iniciar desarrollo
+npm run dev
+
+# Ejecutar en la terminal
+npx prisma migrate dev --name add_notifications
+npx prisma generate

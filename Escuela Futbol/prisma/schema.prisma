@@ -1,0 +1,480 @@
+// Prisma Schema para Lobeznos - Sistema de Gestión de Escuela de Fútbol
+// Autor: Juan Daniel Arestizábal Guevara
+// Versión: 1.0
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// ENTIDADES PRINCIPALES
+// ============================================
+
+model Escuela {
+  id                String   @id @default(cuid())
+  nombre            String
+  direccion         Json // { calle, numero, comuna, region }
+  telefono          String
+  email             String
+  logo              String?
+  fechaCreacion     DateTime @default(now())
+  activa            Boolean  @default(true)
+  configuracion     Json // { mesesActivos, mesesInactivos, categorias, modalidadesPago }
+  
+  // Relaciones
+  usuarios          Usuario[]
+  eventos           Evento[]
+  campeonatos       Campeonato[]
+  equipamientos     Equipamiento[]
+  registrosFinancieros RegistroFinanciero[]
+  
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  
+  @@index([activa])
+  @@map("escuelas")
+}
+
+enum RolUsuario {
+  COORDINADOR
+  PROFESOR
+  NO_PROFESOR
+  ALUMNO
+}
+
+model Usuario {
+  id                String      @id @default(cuid())
+  escuelaId         String
+  escuela           Escuela     @relation(fields: [escuelaId], references: [id], onDelete: Cascade)
+  
+  rut               String      @unique
+  nombres           String
+  apellidos         String
+  nombreCorto       String // Calculado: nombres + apellidos
+  fechaNacimiento   DateTime
+  telefono          String[]
+  email             String[]
+  direccion         Json
+  foto              String?
+  rol               RolUsuario
+  clave             String // Hash bcrypt
+  activo            Boolean     @default(true)
+  fechaIngreso      DateTime    @default(now())
+  
+  // Relaciones polimórficas
+  alumno            Alumno?
+  profesor          Profesor?
+  noProfesor        NoProfesor?
+  
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+  
+  @@index([escuelaId, rol])
+  @@index([rut])
+  @@index([activo])
+  @@map("usuarios")
+}
+
+// ============================================
+// ALUMNOS Y APODERADOS
+// ============================================
+
+model Alumno {
+  id                      String   @id @default(cuid())
+  usuarioId               String   @unique
+  usuario                 Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  
+  apodo                   String?
+  categoria               String // Año de nacimiento
+  apoderadoId             String
+  apoderado               Apoderado @relation(fields: [apoderadoId], references: [id])
+  
+  // Características Físicas
+  caracteristicasFisicas  Json // { peso, altura, piernaHabil, tallaCamiseta, tallaPantalon, largoPie }
+  
+  // Características Posicionales
+  caracteristicasPosicionales Json // { posicionPrincipal, posicionesSecundarias, modalidades }
+  
+  // Datos de Salud
+  datosSalud              Json // { centroSalud, alergias, condicionesPreexistentes, lesiones, electrocardiograma, seguroEscolar }
+  
+  // Financiero
+  modalidadPago           String // MATRICULA, POR_CLASE, MENSUAL, SEMESTRAL
+  estadoPago              Json // { matricula, pagos[] }
+  
+  // Evaluaciones
+  puntajeDeportivo        Int      @default(0)
+  ultimaEvaluacionFisica  DateTime?
+  ultimaEvaluacionDeportiva DateTime?
+  
+  // Relaciones
+  evaluacionesFisicas     EvaluacionFisica[]
+  evaluacionesDeportivas  EvaluacionDeportiva[]
+  objetivos               ObjetivoIndividual[]
+  asistencias             Asistencia[]
+  
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+  
+  @@index([categoria])
+  @@index([apoderadoId])
+  @@index([modalidadPago])
+  @@map("alumnos")
+}
+
+model Apoderado {
+  id                  String   @id @default(cuid())
+  usuarioId           String?  // Puede ser null si el apoderado no tiene cuenta
+  
+  nombres             String
+  apellidos           String
+  rut                 String   @unique
+  fechaNacimiento     DateTime
+  direccion           Json
+  telefono            String[]
+  email               String[]
+  relacionConAlumno   String // "Padre", "Madre", "Hermano", "Tutor", "Otro"
+  otroContacto        Json? // { nombre, telefono }
+  
+  // Relaciones
+  alumnosACargo       Alumno[]
+  
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+  
+  @@index([rut])
+  @@map("apoderados")
+}
+
+// ============================================
+// PROFESORES Y NO PROFESORES
+// ============================================
+
+model Profesor {
+  id                      String   @id @default(cuid())
+  usuarioId               String   @unique
+  usuario                 Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  
+  categoriasACargo        String[] // Años que entrena
+  datosAcademicos         Json // { titulos[] }
+  contactoEmergencia      Json // { nombre, telefono }
+  centroSalud             Json // { nombre, ubicacionGoogleMaps }
+  
+  // Estadísticas
+  asistenciaEntrenamientos Int     @default(0)
+  asistenciaAmistosos      Int     @default(0)
+  asistenciaCampeonatos    Int     @default(0)
+  
+  // Relaciones
+  evaluacionesFisicas     EvaluacionFisica[]
+  evaluacionesDeportivas  EvaluacionDeportiva[]
+  objetivos               ObjetivoIndividual[]
+  
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+  
+  @@map("profesores")
+}
+
+model NoProfesor {
+  id                      String   @id @default(cuid())
+  usuarioId               String   @unique
+  usuario                 Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  
+  cargo                   String // "Tesorero", "Asistente", etc.
+  contactoEmergencia      Json
+  centroSalud             Json
+  
+  // Estadísticas
+  asistenciaEntrenamientos Int     @default(0)
+  asistenciaAmistosos      Int     @default(0)
+  asistenciaCampeonatos    Int     @default(0)
+  
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+  
+  @@map("no_profesores")
+}
+
+// ============================================
+// EVENTOS Y ASISTENCIAS
+// ============================================
+
+enum TipoEvento {
+  ENTRENAMIENTO
+  AMISTOSO
+  CAMPEONATO
+}
+
+enum EstadoEvento {
+  PROGRAMADO
+  EN_CURSO
+  FINALIZADO
+  CANCELADO
+}
+
+model Evento {
+  id            String        @id @default(cuid())
+  escuelaId     String
+  escuela       Escuela       @relation(fields: [escuelaId], references: [id], onDelete: Cascade)
+  
+  tipo          TipoEvento
+  descripcion   String
+  fecha         DateTime
+  hora          String
+  lugar         String?
+  categorias    String[] // Categorías participantes
+  configuracion Json // Configuración según tipo
+  creadorId     String
+  estado        EstadoEvento  @default(PROGRAMADO)
+  
+  // Relaciones
+  asistencias   Asistencia[]
+  alineacion    Alineacion?
+  
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  
+  @@index([escuelaId, fecha])
+  @@index([tipo, estado])
+  @@index([fecha])
+  @@map("eventos")
+}
+
+model Asistencia {
+  id              String   @id @default(cuid())
+  eventoId        String
+  evento          Evento   @relation(fields: [eventoId], references: [id], onDelete: Cascade)
+  usuarioId       String?  // Null si es invitado
+  alumno          Alumno?  @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  
+  presente        Boolean
+  fecha           DateTime @default(now())
+  pagoRegistrado  Json? // { monto, fecha }
+  esInvitado      Boolean  @default(false)
+  datosInvitado   Json? // { nombre, categoria }
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  @@index([eventoId])
+  @@index([usuarioId])
+  @@index([fecha])
+  @@map("asistencias")
+}
+
+// ============================================
+// EVALUACIONES
+// ============================================
+
+model EvaluacionFisica {
+  id                        String   @id @default(cuid())
+  alumnoId                  String
+  alumno                    Alumno   @relation(fields: [alumnoId], references: [id], onDelete: Cascade)
+  evaluadorId               String
+  evaluador                 Profesor @relation(fields: [evaluadorId], references: [id])
+  
+  fecha                     DateTime @default(now())
+  testAgilidad              Json // { postura1-10, puntaje }
+  testVelocidad15m          Json // { tiempo, puntaje }
+  testSaltabilidadVertical  Json // { altura, puntaje }
+  testSaltoHorizontal       Json // { distancia, puntaje }
+  puntajeTotal              Int
+  observaciones             String?
+  
+  createdAt                 DateTime @default(now())
+  updatedAt                 DateTime @updatedAt
+  
+  @@index([alumnoId, fecha])
+  @@map("evaluaciones_fisicas")
+}
+
+model EvaluacionDeportiva {
+  id                    String   @id @default(cuid())
+  alumnoId              String
+  alumno                Alumno   @relation(fields: [alumnoId], references: [id], onDelete: Cascade)
+  evaluadorId           String
+  evaluador             Profesor @relation(fields: [evaluadorId], references: [id])
+  
+  fecha                 DateTime @default(now())
+  criterios             Json // { tecnica, fuerza, ataque, defensa, resistencia, velocidad }
+  puntajeTotal          Float
+  posicionesPreferentes String[]
+  observaciones         String?
+  
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+  
+  @@index([alumnoId, fecha])
+  @@map("evaluaciones_deportivas")
+}
+
+// ============================================
+// OBJETIVOS INDIVIDUALES
+// ============================================
+
+enum TipoObjetivo {
+  TACTICO
+  TECNICO
+  PSICOLOGICO
+}
+
+model ObjetivoIndividual {
+  id                    String        @id @default(cuid())
+  alumnoId              String
+  alumno                Alumno        @relation(fields: [alumnoId], references: [id], onDelete: Cascade)
+  profesorId            String
+  profesor              Profesor      @relation(fields: [profesorId], references: [id])
+  
+  tipo                  TipoObjetivo
+  objetivoFinal         String
+  objetivoInicial       String
+  objetivosIntermedios  String[] // Máximo 3
+  progreso              Int           @default(0) // 0-100
+  completado            Boolean       @default(false)
+  
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @updatedAt
+  
+  @@index([alumnoId, tipo])
+  @@index([completado])
+  @@map("objetivos_individuales")
+}
+
+// ============================================
+// ALINEACIONES
+// ============================================
+
+model Alineacion {
+  id                    String   @id @default(cuid())
+  eventoId              String   @unique
+  evento                Evento   @relation(fields: [eventoId], references: [id], onDelete: Cascade)
+  creadorId             String
+  
+  tipo                  String // ENTRENAMIENTO, AMISTOSO, CAMPEONATO
+  tipoCancha            String // COMPLETA, MEDIA, CUARTO
+  jugadoresPorLado      Int
+  formacion             String // "4-4-2", "4-3-3", etc.
+  equipos               Json? // Para entrenamientos
+  titulares             Json? // Para partidos
+  suplentes             Json? // Para partidos
+  considerarAsistencia  Boolean  @default(false)
+  
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+  
+  @@map("alineaciones")
+}
+
+// ============================================
+// CAMPEONATOS
+// ============================================
+
+model Campeonato {
+  id            String              @id @default(cuid())
+  escuelaId     String
+  escuela       Escuela             @relation(fields: [escuelaId], references: [id], onDelete: Cascade)
+  
+  nombre        String
+  categoria     String
+  fechaInicio   DateTime
+  fechaFin      DateTime
+  organizador   String
+  plantel       Json // { jugadores[], cuerpoTecnico[] }
+  activo        Boolean             @default(true)
+  
+  // Relaciones
+  partidos      PartidoCampeonato[]
+  
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+  
+  @@index([escuelaId, activo])
+  @@index([categoria])
+  @@map("campeonatos")
+}
+
+model PartidoCampeonato {
+  id            String      @id @default(cuid())
+  campeonatoId  String
+  campeonato    Campeonato  @relation(fields: [campeonatoId], references: [id], onDelete: Cascade)
+  
+  fecha         DateTime
+  rival         String
+  resultado     Json? // { golesAFavor, golesEnContra }
+  estadisticas  Json // [{ alumnoId, minutosJugados, goles, asistencias, tarjetasAmarillas, tarjetasRojas }]
+  
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  
+  @@index([campeonatoId, fecha])
+  @@map("partidos_campeonato")
+}
+
+// ============================================
+// FINANZAS
+// ============================================
+
+enum TipoTransaccion {
+  INGRESO
+  EGRESO
+}
+
+model RegistroFinanciero {
+  id              String          @id @default(cuid())
+  escuelaId       String
+  escuela         Escuela         @relation(fields: [escuelaId], references: [id], onDelete: Cascade)
+  
+  tipo            TipoTransaccion
+  categoria       String
+  concepto        String
+  monto           Float
+  fecha           DateTime
+  mes             Int // 1-12
+  ano             Int
+  eventoId        String?
+  alumnoId        String?
+  usuarioId       String?
+  metodoPago      String?
+  comprobante     String?
+  registradoPor   String
+  
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  
+  @@index([escuelaId, fecha])
+  @@index([tipo, categoria])
+  @@index([mes, ano])
+  @@map("registros_financieros")
+}
+
+// ============================================
+// EQUIPAMIENTO
+// ============================================
+
+model Equipamiento {
+  id                String   @id @default(cuid())
+  escuelaId         String
+  escuela           Escuela  @relation(fields: [escuelaId], references: [id], onDelete: Cascade)
+  
+  tipo              String // "Balón", "Cono", "Peto", "Uniforme", etc.
+  descripcion       String
+  cantidad          Int
+  estado            String // NUEVO, BUENO, REGULAR, MALO
+  fechaAdquisicion  DateTime
+  costo             Float
+  ubicacion         String?
+  asignaciones      Json? // [{ usuarioId, fecha, cantidad, devuelto }]
+  
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  
+  @@index([escuelaId, tipo])
+  @@index([estado])
+  @@map("equipamientos")
+}
